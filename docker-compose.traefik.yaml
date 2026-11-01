@@ -1,0 +1,83 @@
+name: proxmox
+x-logging: &default-logging
+  options:
+    max-size: '5m'
+    max-file: '1'
+  driver: json-file
+
+services:
+
+  pdm:
+    image: ghcr.io/longqt-sea/proxmox-datacenter-manager:latest
+    container_name: proxmox-pdm
+    domainname: ${BASE_DOMAIN_NAME:-example.com}
+    hostname: proxmox-pdm
+    restart: always
+    pull_policy: always
+    logging: *default-logging
+    environment:
+      TZ: ${TZ:-America/New_York}
+      CONTAINER_NAME: proxmox-pdm
+      PDM_SERVER: pve1
+      PDM_PVE_USERNAME: root@pam
+      PDM_PVE_PASSWORD: ${APP_ADMIN_PASS:-replace-with-a-random-password}
+      PDM_VERIFY_SSL: 'false'
+    volumes:
+      - './volumes/data/proxmox/pdm:/var/lib/datacenter-manager:z'
+    depends_on:
+      - pve1
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.docker.network=traefik'
+      - 'traefik.http.routers.proxmox-pdm.entrypoints=http'
+      - 'traefik.http.routers.proxmox-pdm.rule=Host(${BASE_HOST_NAME:-$HOSTNAME})'
+      - 'traefik.http.routers.proxmox-pdm.middlewares=proxmox-pdm-https-redirect'
+      - 'traefik.http.middlewares.proxmox-pdm-https-redirect.redirectscheme.scheme=https'
+      - 'traefik.http.routers.proxmox-pdm-secure.entrypoints=https'
+      - 'traefik.http.routers.proxmox-pdm-secure.rule=Host(${BASE_HOST_NAME:-$HOSTNAME})'
+      - 'traefik.http.routers.proxmox-pdm-secure.tls.certresolver=cloudflare'
+      - 'traefik.http.routers.proxmox-pdm-secure.service=proxmox-pdm'
+      - 'traefik.http.services.proxmox-pdm.loadbalancer.server.port=8443'
+    networks:
+      - proxmox
+      - dual-stack
+      - traefik
+
+  pve1:
+    image: ghcr.io/longqt-sea/proxmox-ve:latest
+    container_name: proxmox-pve1
+    domainname: ${BASE_DOMAIN_NAME:-example.com}
+    hostname: proxmox-pve1
+    restart: always
+    pull_policy: always
+    logging: *default-logging
+    environment:
+      TZ: ${TZ:-America/New_York}
+      CONTAINER_NAME: proxmox-pve1
+    volumes:
+      - './volumes/data/proxmox/pve1:/var/lib/vz:z'
+    networks:
+      - proxmox
+      - dual-stack
+      - cluster
+    privileged: true
+
+networks:
+  proxmox:
+    name: proxmox
+    external: false
+  dual-stack:
+    name: proxmox-dual-stack
+    external: false
+    ipam:
+      config:
+        - subnet: 10.10.10.0/24
+  cluster:
+    name: proxmox-cluster
+    external: false
+    ipam:
+      config:
+        - subnet: 10.20.20.0/24
+  traefik:
+    name: traefik
+    external: true
